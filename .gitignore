@@ -1,0 +1,4 @@
+.vscode/
+
+./configManager/cmake-build-debug/
+./configManager/.idea/
