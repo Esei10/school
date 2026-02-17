@@ -28,12 +28,15 @@ std::string get_string_between_enclosures(const std::string &str_in, const std::
     return str_in.substr(start_idx, end_idx - start_idx);
 }
 
-std::string strip_leading_spaces(const std::string &str_in) {
-    const size_t start = str_in.find_first_not_of(' ');
+std::string strip_leading_char(const std::string &str_in, const char &char_strip) {
+    const size_t start = str_in.find_first_not_of(char_strip);
     if (start == std::string::npos) { return ""; }
     return str_in.substr(start);
 }
 
+std::string strip_leading_spaces(const std::string &str_in) {
+    return strip_leading_char(str_in, ' ');
+}
 
 std::string strip_following_spaces(const std::string &str_in) {
     const size_t end = str_in.find_last_not_of(' ');
@@ -61,5 +64,7 @@ std::vector<std::string> get_values_from_delimitered_string(const std::string &s
         str_mod=str_mod.substr(cur_dl_idx + value_dl_len);
         cur_dl_idx = str_mod.find(value_dl);
     }
+    // last one which isn't closed by ,
+    values.push_back(str_mod);
     return values;
 }

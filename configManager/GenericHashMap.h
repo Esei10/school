@@ -26,7 +26,7 @@ enum err {
 };
 
 class ConfigManager {
-private:
+protected:
     GenHashMap hashmap; // Config storage
 
     std::string type_name_dl;
@@ -38,30 +38,33 @@ private:
     std::string filepath;
     std::string head_msg;
     std::vector<std::string> head_msg_enc;
+    std::vector<std::string> group_enc;
     std::unordered_map<std::string, std::string> comments_enc;
     bool needs_saving{false};
 
-    std::vector<std::string> parse_line(const std::string& line) const;
-    std::string pack_type_for_save(const std::string& type, const std::string& name, const std::string& value) const;
+    virtual std::vector<std::string> parse_line(const std::string& line) const;
+    virtual std::string pack_type_for_save(const std::string& type, const std::string& name, const std::string& value) const;
 
 public:
     ConfigManager() = default;
-    err save_config_to_file(std::ios_base::openmode dst_file_open_mode = std::ios_base::out) const;
+    err save_config_to_file(const bool& force_save = false, std::ios_base::openmode dst_file_open_mode = std::ios_base::out) const;
     err read_config_from_file(std::ios_base::openmode src_file_open_mode = std::ios_base::in);
     err add_var(const std::string& type, const std::string& name, const std::string& value, const bool& set_needs_saving = true);
-    err read_var(const std::string& name, int& value_out) const; // For int
-    err read_var(const std::string& name, std::string& value_out); // For string
-    err read_var(const std::string& name, std::vector<std::string> value_out); // For Vector<string>
-    void init(
+    err add_group(const std::string& type, const std::string& name, const std::vector<std::string>& value, const bool& set_needs_saving = true);
+    virtual err read_var(const std::string& name, int& value_out) const; // For int
+    virtual err read_var(const std::string& name, std::string& value_out); // For string
+    virtual err read_var(const std::string& name, std::vector<std::string>& value_out); // For Vector<string>
+    virtual void init(
         const std::string& type_name_dl_,
         const std::string& name_val_dl_,
         const std::string& entry_stop_str_,
         const std::string& filepath_,
         const std::string& head_msg_,
         const std::vector<std::string>& head_msg_enc_,
+        const std::vector<std::string>& group_enc_,
         const std::unordered_map<std::string, std::string>& comments_enc_
     );
-    void clear_config();
+    virtual void clear_config();
 };
 
 #endif //CONFIGMANAGER_GENERICHASHMAP_H

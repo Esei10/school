@@ -7,4 +7,6 @@ add_executable(new_target main.cpp
         Helpers.cpp
         Helpers.h
         GenericHashMap.h
-        GenricHashMap.cpp)
+        GenricHashMap.cpp
+        EntryGroupType.cpp
+        EntryGroupType.h)

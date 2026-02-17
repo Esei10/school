@@ -93,7 +93,7 @@ protected:
 	std::string str_enclosure[2] = {"\"", "\""};
 public:
 	VectorStringEntry(const std::vector<std::string>& data_in = { ""}) {
-		this->type_name = "vector_string";
+		this->type_name = "string_vector";
 		this->data = static_cast<std::vector<std::string>>(data_in);
 	}
 

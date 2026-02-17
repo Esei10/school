@@ -1,3 +1,4 @@
+#include "EntryGroupType.h"
 #include "GenericHashMap.h"
 
 std::vector<std::string> ConfigManager::parse_line(const std::string &line) const {
@@ -12,6 +13,8 @@ std::vector<std::string> ConfigManager::parse_line(const std::string &line) cons
         }
     }
     line_edited = strip_l_and_f_spaces(line_edited);
+    line_edited = strip_leading_char(line_edited, '\t');
+    line_edited = strip_leading_spaces(line_edited);
     if (line_edited.empty()) {
         return results;
     }
@@ -23,12 +26,28 @@ std::vector<std::string> ConfigManager::parse_line(const std::string &line) cons
 
     // Get name and push back to results.at(1)
     const size_t name_end_idx = line_edited.find(name_val_dl);
-    results.push_back(line_edited.substr(0, name_end_idx));
-    line_edited = line_edited.substr(name_end_idx + name_val_dl_len);
+    if (name_end_idx == std::string::npos) {
+        size_t value_group_start_enc_idx = line_edited.find(group_enc[0]);
+        if (value_group_start_enc_idx != std::string::npos) {
+            results.push_back(line_edited.substr(0, value_group_start_enc_idx));
+            line_edited = line_edited.substr(value_group_start_enc_idx + group_enc[0].length());
+        }
+    } else {
+        results.push_back(line_edited.substr(0, name_end_idx));
+        line_edited = line_edited.substr(name_end_idx + name_val_dl_len);
+    }
+
 
     // Get value and push back to results.at(2)
     const size_t value_end_idx = line_edited.find(entry_stop_str);
-    results.push_back(line_edited.substr(0, value_end_idx));
+    if (value_end_idx == std::string::npos) {
+        size_t value_group_start_enc_idx = line_edited.find(group_enc[1]);
+        if (value_group_start_enc_idx != std::string::npos) {
+            results.push_back(line_edited.substr(0, value_group_start_enc_idx));
+        }
+    } else {
+        results.push_back(line_edited.substr(0, value_end_idx));
+    }
     //line_edited = line_edited.substr(value_end_idx + entry_stop_str_len);
 
     return results;
@@ -38,8 +57,8 @@ std::string ConfigManager::pack_type_for_save(const std::string &type, const std
     return type + type_name_dl + name + name_val_dl + value + entry_stop_str;
 }
 
-err ConfigManager::save_config_to_file(std::ios_base::openmode dst_file_open_mode) const {
-    if (needs_saving == false) {
+err ConfigManager::save_config_to_file(const bool& force_save, std::ios_base::openmode dst_file_open_mode) const {
+    if (needs_saving == false and force_save != true) {
         return ERR_OK;
     }
     err errflag = err::ERR_OPEN;
@@ -64,15 +83,47 @@ err ConfigManager::save_config_to_file(std::ios_base::openmode dst_file_open_mod
 
 err ConfigManager::read_config_from_file(std::ios_base::openmode src_file_open_mode) {
     std::ifstream src_file(filepath, src_file_open_mode);
+
+    bool reading_group = false;
+    std::string group_type, group_name;
+    std::vector<std::string> group_data{};
+
     if (!src_file.is_open()) {
         return err::ERR_OPEN;
     }
     std::string buff;
     while (getline(src_file, buff)) {
-        const std::vector results = parse_line(buff);
-        if (results.empty()) {
+        std::vector<std::string> results;
+
+        if (reading_group == false) {
+            results= parse_line(buff);
+            if (results.empty()) {
+                continue;
+            }
+
+            // If group was read, go into reading group mode
+            if (results.at(0) == "mixed_entry_group") {
+                reading_group = true;
+                group_type = results.at(0);
+                group_name = results.at(1);
+                // Skip rest of code, because we have nothing more to do this line as it only declares group_{type,name}
+                continue;
+            }
+        } else if (reading_group == true) {
+            if (buff.find(group_enc.at(1)) != std::string::npos) {
+                reading_group = false;
+                switch (add_group(group_type, group_name, group_data, false)) {
+                    case err::ERR_OK: break;
+                    case err::ERR_NO_SUCH_TYPE: return err::ERR_NO_SUCH_TYPE;
+                    default: return err::ERR_NONSPECIFIC;
+                }
+                group_data.clear();
+                continue;
+            }
+            group_data.push_back(buff);
             continue;
         }
+
         switch (add_var(results.at(0), results.at(1), results.at(2), false)) {
             case err::ERR_OK: break;
             case err::ERR_NO_SUCH_TYPE: return err::ERR_NO_SUCH_TYPE;
@@ -93,7 +144,7 @@ err ConfigManager::add_var(const std::string &type, const std::string &name, con
         new_entry = new IntEntry;
     } else if (type == "string") {
         new_entry = new StringEntry;
-    } else if (type == "vector_string") {
+    } else if (type == "string_vector") {
         new_entry = new VectorStringEntry;
     } else {
         return err::ERR_NO_SUCH_TYPE;
@@ -110,6 +161,35 @@ err ConfigManager::add_var(const std::string &type, const std::string &name, con
 
 
     return err::ERR_OK;
+}
+
+err ConfigManager::add_group(const std::string &type, const std::string &name, const std::vector<std::string> &value,
+    const bool &set_needs_saving) {
+    if (set_needs_saving) {
+        needs_saving = true;
+    }
+
+    GenericEntryGroup* new_entry = nullptr;
+
+    if (type == "mixed_entry_group") {
+        new_entry = new MixedEntryGroup;
+    } else {
+        return err::ERR_NO_SUCH_TYPE;
+    }
+
+    new_entry->init(type_name_dl, name_val_dl, entry_stop_str, filepath, head_msg, head_msg_enc, group_enc, comments_enc);
+    new_entry->read_val_string(value);
+
+    if (const auto itr = hashmap.find(name); itr != hashmap.end()) {
+        delete itr->second;
+        itr->second = new_entry;
+    } else {
+        hashmap.emplace(name, new_entry);
+    }
+
+
+    return err::ERR_OK;
+
 }
 
 err ConfigManager::read_var(const std::string &name, int &value_out) const {
@@ -142,14 +222,14 @@ err ConfigManager::read_var(const std::string &name, std::string &value_out) {
     return ERR_OK;
 }
 
-err ConfigManager::read_var(const std::string &name, std::vector<std::string> value_out) {
+err ConfigManager::read_var(const std::string &name, std::vector<std::string>& value_out) {
     const auto& itr = hashmap.find(name);
     if (itr ==hashmap.end()) {
         return ERR_VAR_NOT_FOUND;
     }
     std::string type;
     itr->second->get_typename(&type);
-    if (type != "vector_string") {
+    if (type != "string_vector") {
         return ERR_WRONG_TYPE;
     }
     const auto* entry = dynamic_cast<VectorStringEntry*>(itr->second);
@@ -164,6 +244,7 @@ void ConfigManager::init(
     const std::string& filepath_,
     const std::string& head_msg_,
     const std::vector<std::string>& head_msg_enc_,
+    const std::vector<std::string>& group_enc_,
     const std::unordered_map<std::string, std::string>& comments_enc_
 ) {
     type_name_dl = type_name_dl_;
@@ -175,12 +256,20 @@ void ConfigManager::init(
     filepath = filepath_;
     head_msg = head_msg_;
     head_msg_enc = head_msg_enc_;
+    group_enc = group_enc_;
     comments_enc = comments_enc_;
 }
 
 void ConfigManager::clear_config() {
     for (const auto& key_val_pair : hashmap) {
-        delete key_val_pair.second;
+        std::string type;
+        key_val_pair.second->get_typename(&type);
+        if (type != "mixed_entry_group") {
+            delete key_val_pair.second;
+        } else {
+            const auto groupPtr = dynamic_cast<MixedEntryGroup*>(key_val_pair.second);
+            groupPtr->clear_config();
+        }
     }
     hashmap.clear();
 }
